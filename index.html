@@ -1,0 +1,462 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="format-detection" content="telephone=no">
+<title>多源 BFS —— 代码同步动画</title>
+<style>
+  :root {
+    --bg: #0f1117;
+    --panel: #171b26;
+    --line: #262c3b;
+    --txt: #e6e8ee;
+    --dim: #8b93a7;
+    --blue: #2f6df6;
+    --hi: #4d8dff;
+  }
+
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    overflow-x: hidden;              /* 禁止横向滚动，防止整页放大 */
+    -webkit-text-size-adjust: 100%;  /* 禁止 Safari 自动放大字体 */
+    background: var(--bg);
+    color: var(--txt);
+    font-family: -apple-system, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+    touch-action: manipulation;      /* 禁止双击缩放 */
+  }
+
+  body { padding: 10px 10px 60px; }
+
+  header { padding: 0 2px 8px; }
+  h1 { font-size: 16px; margin: 0 0 2px; font-weight: 600; }
+  .sub { color: var(--dim); font-size: 11.5px; line-height: 1.5; }
+
+  /* ---------------- 控制条 ---------------- */
+  .controls {
+    position: sticky; top: 0; z-index: 50;
+    display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
+    background: rgba(15,17,23,.94);
+    backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+    padding: 8px 0 10px; margin-bottom: 8px;
+    border-bottom: 1px solid var(--line);
+  }
+  button {
+    flex: 1 1 auto;
+    min-height: 40px;                /* 触屏最小点击高度 */
+    background: #232838; color: var(--txt);
+    border: 1px solid #333a4d; border-radius: 9px;
+    padding: 8px 12px;
+    font-size: 13.5px; font-family: inherit;
+    cursor: pointer;
+    touch-action: manipulation;
+    transition: background .12s;
+  }
+  button:active { background: #333a52; }
+  button.primary { background: var(--blue); border-color: var(--blue); }
+  button.primary:active { background: #4181ff; }
+  .sp {
+    display: flex; align-items: center; gap: 8px;
+    width: 100%; font-size: 12px; color: var(--dim); padding: 2px 2px 0;
+  }
+  .sp input { flex: 1; touch-action: none; }
+
+  /* ---------------- 区块标题 ---------------- */
+  .panel-title {
+    font-size: 10.5px; color: #5f6779; letter-spacing: 1.2px;
+    margin: 14px 2px 6px; text-transform: uppercase;
+  }
+
+  /* ---------------- 代码 ---------------- */
+  #code {
+    background: var(--panel); border: 1px solid var(--line);
+    border-radius: 10px;
+    max-height: 34vh;                /* 手机上不占满屏，可内部滚动 */
+    overflow: auto;
+    -webkit-overflow-scrolling: touch;
+    font-family: ui-monospace, Consolas, "Courier New", monospace;
+    font-size: 11.5px; line-height: 1.7;
+    padding: 8px 0;
+    touch-action: pan-y;             /* 代码区只允许纵向滑，禁止缩放 */
+  }
+  .cline {
+    display: flex; white-space: pre;
+    border-left: 3px solid transparent;
+    min-width: max-content;
+  }
+  .cline .no {
+    color: #454c5f; width: 24px; text-align: right;
+    padding-right: 7px; flex: 0 0 auto; user-select: none;
+    font-size: 10.5px;
+  }
+  .cline .code { color: #c2c9da; padding-right: 12px; }
+  .cline.active { background: #1b2f52; border-left-color: var(--hi); }
+  .cline.active .code { color: #eaf2ff; font-weight: 600; }
+  .cline.done { opacity: .68; }
+
+  /* ---------------- 网格 ---------------- */
+  #grid {
+    display: grid;
+    gap: 2px;
+    background: #1a1e2b;
+    padding: 6px;
+    border-radius: 10px;
+    border: 1px solid #2a3042;
+    width: max-content; max-width: 100%;
+    margin: 0 auto;
+    touch-action: pan-y;             /* 网格内禁止缩放 */
+  }
+  .cell {
+    border-radius: 4px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 11px; color: #6b7387; background: #232838;
+    transition: background .22s, color .22s, outline-color .15s;
+    outline: 2px solid transparent; outline-offset: -2px;
+    user-select: none;
+  }
+  .wall { background: #08090e; color: #232838; }
+  .source { background: #ff4d6d; color: #fff; font-weight: 700; }
+  .infected { color: #fff; font-weight: 600; }
+  .cur { outline-color: #ffd166; }
+  .cand { outline-color: #7fd1ff; }
+
+  /* ---------------- 状态 ---------------- */
+  #vars {
+    background: var(--panel); border: 1px solid var(--line);
+    border-radius: 10px; padding: 9px 12px;
+    font-size: 12px; font-family: ui-monospace, Consolas, monospace;
+    line-height: 1.85; overflow-x: auto;
+  }
+  #vars .k { color: #5f6779; }
+  #vars .v { color: #7fd1ff; }
+
+  #desc {
+    background: #16203a; border-left: 3px solid var(--hi);
+    border-radius: 6px; padding: 9px 12px;
+    font-size: 13px; line-height: 1.55; color: #d3dbec;
+    min-height: 40px;
+  }
+
+  .legend {
+    margin-top: 12px; font-size: 11px; color: var(--dim);
+    display: flex; flex-wrap: wrap; gap: 8px 14px;
+  }
+  .legend span { display: flex; align-items: center; gap: 5px; }
+  .dot { width: 11px; height: 11px; border-radius: 3px; flex: 0 0 auto; }
+
+  /* ---------------- 平板 / 桌面 ---------------- */
+  @media (min-width: 820px) {
+    body { padding: 18px 22px 50px; }
+    h1 { font-size: 20px; }
+    .wrap { display: flex; gap: 24px; align-items: flex-start; }
+    .wrap > div { min-width: 0; }
+    #code { max-height: none; font-size: 13px; min-width: 420px; }
+    .cline .no { width: 32px; font-size: 12px; }
+    button { flex: 0 0 auto; min-height: 34px; }
+    .sp { width: auto; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>多源 BFS —— 代码同步动画</h1>
+  <div class="sub">高亮的那一行代码，就是网格里正在发生的事</div>
+</header>
+
+<div class="controls">
+  <button id="play" class="primary">▶ 播放</button>
+  <button id="step">单步 →</button>
+  <button id="nextlayer">下一层 ⏭</button>
+  <button id="reset">⟲ 重置</button>
+  <label class="sp">速度 <input type="range" id="speed" min="40" max="900" value="200" step="20"></label>
+</div>
+
+<div class="wrap">
+  <div style="flex:1 1 440px;">
+    <div class="panel-title">代码</div>
+    <div id="code"></div>
+  </div>
+
+  <div style="flex:0 0 auto;">
+    <div class="panel-title">网格</div>
+    <div id="grid"></div>
+
+    <div class="panel-title">运行状态</div>
+    <div id="vars"></div>
+
+    <div class="panel-title">这一步在做什么</div>
+    <div id="desc">点「播放」或「单步」开始</div>
+
+    <div class="legend">
+      <span><i class="dot" style="background:#ff4d6d"></i>起点</span>
+      <span><i class="dot" style="background:#08090e;border:1px solid #2a3042"></i>墙</span>
+      <span><i class="dot" style="background:#3b7de0"></i>已感染</span>
+      <span><i class="dot" style="background:#ffd166"></i>当前点</span>
+      <span><i class="dot" style="background:#7fd1ff"></i>试探中</span>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ---------- 阻止手机双击缩放（兜底，Safari 有时忽略 user-scalable=no） ---------- */
+(function () {
+  let lastTouch = 0;
+  document.addEventListener('touchend', function (e) {
+    if (e.target.closest('button, input, a, label')) return;   // 按钮不拦
+    const now = Date.now();
+    if (now - lastTouch <= 320) e.preventDefault();
+    lastTouch = now;
+  }, { passive: false });
+
+  // 禁止双指缩放（部分 iOS 版本仍会响应手势）
+  document.addEventListener('gesturestart', function (e) { e.preventDefault(); });
+  document.addEventListener('gesturechange', function (e) { e.preventDefault(); });
+})();
+
+const N = 8;
+const CODE = [
+  "for (每个起点 (x, y)) {",
+  "    dist[x][y] = 0;",
+  "    q.push({x, y});",
+  "}",
+  "",
+  "while (!q.empty()) {",
+  "    cur = q.front(); q.pop();",
+  "    for (d = 0; d < 4; d++) {",
+  "        nx = cur.x + dx[d];",
+  "        ny = cur.y + dy[d];",
+  "        if (越界) continue;",
+  "        if (是墙) continue;",
+  "        if (dist[nx][ny] != -1) continue;",
+  "        dist[nx][ny] = dist[cur.x][cur.y] + 1;",
+  "        q.push({nx, ny});",
+  "    }",
+  "}"
+];
+
+const walls = new Set(["0,4","1,4","2,4","5,2","6,2"]);
+const sources = [[1,1],[5,6]];
+const dirs = [[-1,0],[1,0],[0,-1],[0,1]];
+const dirName = ["上","下","左","右"];
+
+/* ---------------- 生成事件 ---------------- */
+const events = [];
+(function build() {
+  const d = Array.from({length:N}, () => Array(N).fill(-1));
+  const q = [];
+
+  for (const [r,c] of sources) {
+    events.push({line:1, t:'none', day:0, msg:`准备入队起点 (${r},${c})`});
+    events.push({line:2, t:'setd', r, c, d:0, day:0, msg:`dist[${r}][${c}] = 0`});
+    d[r][c] = 0; q.push([r,c]);
+    events.push({line:3, t:'push', r, c, day:0, msg:`把 (${r},${c}) 放进队列`});
+  }
+  events.push({line:4, t:'none', day:0, msg:`${sources.length} 个起点都入队了，开始 BFS`});
+
+  let h = 0;
+  while (h < q.length) {
+    const [r,c] = q[h++];
+    events.push({line:7, t:'pop', r, c, day:d[r][c],
+                 msg:`弹出 (${r},${c})，它是第 ${d[r][c]} 天感染的`});
+    for (let di = 0; di < 4; di++) {
+      const nr = r + dirs[di][0], nc = c + dirs[di][1];
+      events.push({line:8, t:'dir', nr, nc, day:d[r][c], msg:`试第 ${di+1} 个方向：${dirName[di]}`});
+      events.push({line:9, t:'cand', nr, nc, day:d[r][c], msg:`算出候选格子 (${nr},${nc})`});
+
+      if (nr < 0 || nc < 0 || nr >= N || nc >= N) {
+        events.push({line:11, t:'skip', nr, nc, day:d[r][c], msg:`(${nr},${nc}) 越界 → 跳过`});
+        continue;
+      }
+      if (walls.has(nr+","+nc)) {
+        events.push({line:12, t:'skip', nr, nc, day:d[r][c], msg:`(${nr},${nc}) 是墙 → 跳过`});
+        continue;
+      }
+      if (d[nr][nc] !== -1) {
+        events.push({line:13, t:'skip', nr, nc, day:d[r][c],
+                     msg:`(${nr},${nc}) 已感染过（第 ${d[nr][nc]} 天）→ 跳过`});
+        continue;
+      }
+      d[nr][nc] = d[r][c] + 1;
+      q.push([nr, nc]);
+      events.push({line:14, t:'mark', r:nr, c:nc, d:d[nr][nc], day:d[r][c],
+                   msg:`✓ (${nr},${nc}) 没感染过 → 记成第 ${d[nr][nc]} 天`});
+      events.push({line:15, t:'push', r:nr, c:nc, day:d[nr][nc],
+                   msg:`把 (${nr},${nc}) 放进队列`});
+    }
+  }
+  events.push({line:17, t:'end', day:0, msg:'队列空了，BFS 结束'});
+})();
+
+/* ---------------- 代码面板 ---------------- */
+const codeEl = document.getElementById("code");
+CODE.forEach((txt, i) => {
+  const row = document.createElement("div");
+  row.className = "cline";
+  const no = document.createElement("span");
+  no.className = "no"; no.textContent = i + 1;
+  const cd = document.createElement("span");
+  cd.className = "code"; cd.textContent = txt || " ";
+  row.appendChild(no); row.appendChild(cd);
+  codeEl.appendChild(row);
+});
+const codeRows = Array.from(codeEl.children);
+
+/* ---------------- 网格 ---------------- */
+const gridEl = document.getElementById("grid");
+const cellEls = [];
+
+for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) {
+  const el = document.createElement("div");
+  el.className = "cell";
+  if (walls.has(r+","+c)) el.classList.add("wall");
+  if (sources.some(s => s[0]===r && s[1]===c)) { el.classList.add("source"); el.textContent = "0"; }
+  gridEl.appendChild(el);
+  cellEls.push(el);
+}
+
+function layoutGrid() {
+  // 按可用宽度算格子大小，保证 8 列一定能放下
+  const avail = Math.min(document.documentElement.clientWidth - 44, 440);
+  let s = Math.floor((avail - 7 * 2 - 12) / N);
+  s = Math.max(26, Math.min(46, s));
+  gridEl.style.gridTemplateColumns = `repeat(${N}, ${s}px)`;
+  for (const el of cellEls) {
+    el.style.width = s + "px";
+    el.style.height = s + "px";
+    el.style.fontSize = Math.max(9, Math.round(s * 0.28)) + "px";
+  }
+}
+layoutGrid();
+window.addEventListener("resize", layoutGrid);
+window.addEventListener("orientationchange", () => setTimeout(layoutGrid, 200));
+
+const at = (r,c) => (r>=0 && c>=0 && r<N && c<N) ? cellEls[r*N+c] : null;
+
+/* ---------------- 状态 ---------------- */
+let idx = 0, dist, queue, curCell = null;
+let playing = false, timer = null;
+
+function resetState() {
+  dist = Array.from({length:N}, () => Array(N).fill(-1));
+  queue = [];
+  curCell = null;
+  for (let k = 0; k < cellEls.length; k++) {
+    const el = cellEls[k];
+    const r = Math.floor(k / N), c = k % N;
+    el.className = "cell";
+    el.textContent = "";
+    el.style.background = "";
+    if (walls.has(r+","+c)) el.classList.add("wall");
+    if (sources.some(s => s[0]===r && s[1]===c)) { el.classList.add("source"); el.textContent = "0"; }
+  }
+}
+
+function colorFor(d) {
+  const t = Math.min(1, d / 5);
+  return `rgb(${Math.round(59+(127-59)*t)},${Math.round(125+(209-125)*t)},${Math.round(224+(255-224)*t)})`;
+}
+
+function renderVars() {
+  const qPrev = queue.slice(0, 5).map(p => `(${p[0]},${p[1]})`).join(" ");
+  let cnt = 0;
+  for (const row of dist) for (const x of row) if (x >= 0) cnt++;
+  document.getElementById("vars").innerHTML =
+    `<div><span class="k">队列</span> <span class="v">${queue.length}</span>` +
+    `　<span class="k">已感染</span> <span class="v">${cnt}</span></div>` +
+    `<div><span class="k">队首</span> <span class="v">${qPrev || "（空）"}</span></div>` +
+    `<div><span class="k">当前</span> <span class="v">${curCell ? `(${curCell[0]},${curCell[1]})` : "—"}</span></div>`;
+}
+
+function applyEvent(ev) {
+  for (const el of cellEls) el.classList.remove("cur", "cand");
+
+  if (ev.t === 'setd') {
+    dist[ev.r][ev.c] = ev.d;
+    const el = at(ev.r, ev.c);
+    el.style.background = colorFor(0);
+    el.textContent = "0";
+  }
+  if (ev.t === 'push') queue.push([ev.r, ev.c]);
+  if (ev.t === 'pop') { queue.shift(); curCell = [ev.r, ev.c]; }
+  if (ev.t === 'mark') {
+    dist[ev.r][ev.c] = ev.d;
+    const el = at(ev.r, ev.c);
+    el.classList.add("infected");
+    el.style.background = colorFor(ev.d);
+    el.textContent = ev.d;
+  }
+  if (ev.t === 'cand') {
+    const el = at(ev.r, ev.c);
+    if (el && !el.classList.contains("wall")) el.classList.add("cand");
+  }
+  if (curCell) {
+    const el = at(curCell[0], curCell[1]);
+    if (el) el.classList.add("cur");
+  }
+
+  codeRows.forEach((row, i) => row.classList.toggle("active", i === ev.line - 1));
+  for (let i = 0; i < ev.line - 1; i++) codeRows[i].classList.add("done");
+
+  document.getElementById("desc").textContent = ev.msg;
+  renderVars();
+}
+
+function stepOnce() {
+  if (idx >= events.length) { stop(); return false; }
+  applyEvent(events[idx++]);
+  return true;
+}
+
+function play() {
+  if (playing) return;
+  playing = true;
+  document.getElementById("play").textContent = "⏸ 暂停";
+  const sp = document.getElementById("speed");
+  const tick = () => {
+    if (!playing) return;
+    if (!stepOnce()) { stop(); return; }
+    timer = setTimeout(tick, +sp.value);
+  };
+  tick();
+}
+
+function stop() {
+  playing = false;
+  clearTimeout(timer);
+  document.getElementById("play").textContent = "▶ 播放";
+}
+
+function reset() {
+  stop();
+  idx = 0;
+  resetState();
+  codeRows.forEach(r => r.classList.remove("active", "done"));
+  codeEl.scrollTop = 0;
+  document.getElementById("desc").textContent = "点「播放」或「单步」开始";
+  document.getElementById("vars").innerHTML = '<div><span class="k">等待开始…</span></div>';
+}
+
+function nextLayer() {
+  stop();
+  const curDay = idx > 0 ? (events[idx-1].day ?? 0) : 0;
+  let i = idx;
+  while (i < events.length && !(events[i].t === 'pop' && events[i].day > curDay)) i++;
+  if (i >= events.length) i = events.length - 1;
+  while (idx < i) applyEvent(events[idx++]);
+  if (idx < events.length) applyEvent(events[idx++]);
+}
+
+document.getElementById("play").onclick = () => playing ? stop() : play();
+document.getElementById("step").onclick = () => { stop(); stepOnce(); };
+document.getElementById("nextlayer").onclick = nextLayer;
+document.getElementById("reset").onclick = reset;
+
+reset();
+</script>
+</body>
+</html>
